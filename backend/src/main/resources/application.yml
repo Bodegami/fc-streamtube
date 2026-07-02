@@ -33,6 +33,7 @@ spring:
       enabled: true
 
 app:
+  base-url: ${APP_BASE_URL:http://localhost:8080}
   mail:
     from: ${APP_MAIL_FROM:noreply@fcstreamtube.com}
   jwt:

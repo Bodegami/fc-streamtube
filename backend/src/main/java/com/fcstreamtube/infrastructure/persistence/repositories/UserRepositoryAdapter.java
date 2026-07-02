@@ -20,7 +20,7 @@ public class UserRepositoryAdapter implements UserRepository {
 
     @Override
     public User save(User user) {
-        return mapper.toDomain(jpaRepository.save(mapper.toJpa(user)));
+        return mapper.toDomain(jpaRepository.saveAndFlush(mapper.toJpa(user)));
     }
 
     @Override

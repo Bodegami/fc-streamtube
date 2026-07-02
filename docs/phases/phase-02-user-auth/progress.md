@@ -1,7 +1,7 @@
 # phase-02-user-auth — Progress
 
 **Status:** in_progress
-**SIs:** 5/17 completed
+**SIs:** 6/17 completed
 
 ### SI-02.1 — Migrations Flyway (users, user_tokens)
 - **Status:** completed
@@ -71,9 +71,20 @@
   - Testes cobrem: recipient, `from`, `subject`, body (URL presente), best-effort (exceção não propagada) e log behavior (`ListAppender`) — para ambos os métodos. Padrão `ListAppender` consistente com `GlobalExceptionHandlerIT` (SI-02.4).
 
 ### SI-02.6 — Cadastro de usuário: POST /api/auth/register
-- **Status:** pending
-- **Tests:** pending
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 9 passing (4 unit + 5 E2E) — após code review Round 2
+- **Observations:**
+  - `RegisterUserUseCase` em `application/usecases/`: valida e-mail único, hashea senha via `PasswordEncoder`, persiste `User` com `emailConfirmed=false`, gera token `EMAIL_CONFIRMATION` (UUID opaco, TTL 24h), dispara `EmailGateway.sendConfirmationEmail` com URL construída a partir de `app.base-url`.
+  - `AuthController` criado em `interfaces/controllers/` com inner records `RegisterRequest`/`RegisterResponse`; validações Bean Validation inline no record.
+  - `app.base-url: ${APP_BASE_URL:http://localhost:8080}` adicionado em `application.yml` — usado para construir a `confirmationUrl` passada ao `EmailGateway`.
+  - Testes E2E (`AuthRegisterE2ETest`) usam `UUID.randomUUID()` como prefixo de e-mail para evitar colisão entre cenários no mesmo `beforeEach` truncate.
+  - `@MockitoBean` (Spring Boot 3.4+ API) usado para mockar `EmailGateway` nos testes de integração — substitui o `@MockBean` deprecated.
+  - **CR-01 (code review):** `@Transactional` adicionado em `execute` — `userRepository.save` e `userTokenRepository.save` são agora atômicos; falha no segundo save faz rollback do primeiro.
+  - **CR-01 (code review):** `try/catch DataIntegrityViolationException` em torno do `userRepository.save` — race condition de cadastro concorrente traduz `500` → `409 EMAIL_ALREADY_EXISTS`. Teste unitário `givenConcurrentRegistration_...` cobre esse caminho.
+  - **CR-03 (code review):** `RegisterControllerIT.java` removido — era subconjunto redundante de `AuthRegisterE2ETest`; cobertura equivalente mantida no E2E.
+  - **CR-04 (code review):** Métodos de `AuthRegisterE2ETest` renomeados para o padrão `given_when_then` do projeto.
+  - **CR-05 (code review):** `.gitkeep` removidos de `application/usecases/` e `interfaces/controllers/` — pacotes agora contêm classes reais.
+  - **CR-06 (code review):** `UserRepositoryAdapter.save()` alterado para `saveAndFlush` — força o INSERT de forma síncrona dentro do `@Transactional`, garantindo que (a) o `try/catch DataIntegrityViolationException` captura a violação de constraint na corrida concorrente e (b) o e-mail de confirmação só é disparado após a persistência do usuário ser confirmada pelo banco. Teste de concorrência real (`givenConcurrentRegistration_whenSameEmail_thenExactlyOneSucceedsAndOneConflicts`) adicionado em `AuthRegisterE2ETest` com `CyclicBarrier` + `ExecutorService` para validar o comportamento com duas threads simultâneas.
 
 ### SI-02.7 — Confirmação de conta: GET /api/auth/confirm + POST /api/auth/resend-confirmation
 - **Status:** pending
