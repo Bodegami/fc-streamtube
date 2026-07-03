@@ -1,7 +1,7 @@
 # phase-02-user-auth — Progress
 
 **Status:** in_progress
-**SIs:** 6/17 completed
+**SIs:** 7/17 completed
 
 ### SI-02.1 — Migrations Flyway (users, user_tokens)
 - **Status:** completed
@@ -87,9 +87,20 @@
   - **CR-06 (code review):** `UserRepositoryAdapter.save()` alterado para `saveAndFlush` — força o INSERT de forma síncrona dentro do `@Transactional`, garantindo que (a) o `try/catch DataIntegrityViolationException` captura a violação de constraint na corrida concorrente e (b) o e-mail de confirmação só é disparado após a persistência do usuário ser confirmada pelo banco. Teste de concorrência real (`givenConcurrentRegistration_whenSameEmail_thenExactlyOneSucceedsAndOneConflicts`) adicionado em `AuthRegisterE2ETest` com `CyclicBarrier` + `ExecutorService` para validar o comportamento com duas threads simultâneas.
 
 ### SI-02.7 — Confirmação de conta: GET /api/auth/confirm + POST /api/auth/resend-confirmation
-- **Status:** pending
-- **Tests:** pending
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 21 passing (14 unit + 7 E2E) — após code review Round 1–2 (CR-01/CR-02 aplicados; suíte completa 80/80; SI aprovado no Round 2)
+- **Observations:**
+  - TDD seguido: RED run com 13 testes falhando por comportamento (skeletons vazios) → implementação → GREEN com 13 passando. Mesmo ciclo repetido no Round 1 do code review (5 testes novos em RED → fixes → GREEN).
+  - **Round 1 / CR-01:** `GET /api/auth/confirm` com `token` ausente/vazio retornava `ProblemDetail` default do Spring (`title: "Bad Request"`, sem `invalidFields`) — fora do contrato `VALIDATION_ERROR` de SI-02.4. `GlobalExceptionHandler` ganhou overrides de `handleHandlerMethodValidationException` (token vazio) e `handleMissingServletRequestParameter` (token ausente), com montagem do ProblemDetail extraída para o método privado `validationProblem(...)` compartilhado com `handleMethodArgumentNotValid` (DRY entre os três handlers). `detail` dos novos caminhos: `"Request parameter validation failed"`. Cobertos por 2 testes novos em `AuthConfirmE2ETest`.
+  - **Round 1 / CR-02:** regra de validade de token movida para o domínio — `UserToken` deixou de ser record anêmico e ganhou `isUsed()`, `isExpired(now)` e `isValidFor(expectedType, now)`, cobertos por `UserTokenTest` (6 testes). Aplicada a variante granular (em vez do `isValidFor` único como filtro) para preservar as mensagens distintas de erro no `detail` ("not found" / "already used" / "expired"). `ConfirmAccountUseCase` usa `isUsed()`/`isExpired()`; `isValidFor` fica disponível para o fluxo `PASSWORD_RESET` de SI-02.9 (sem caller de produção até lá — coberto por teste de domínio; CR-04 do Round 2 registra o mesmo ponto: conectar a um caller real em SI-02.9 ou removê-lo se o fluxo de reset optar por outra abordagem).
+  - **Round 1 / CR-03 — DÉBITO TÉCNICO (aceito, não bloqueante):** `ResendConfirmationUseCase` dispara `sendConfirmationEmail` (`@Async`) antes do commit da transação — se o commit falhar após o `save` do token, o usuário recebe link para token nunca persistido. Mesmo risco residual aceito como CR-07 em SI-02.6 (`RegisterUserUseCase`). Adicionalmente, não há constraint de "no máximo um token `EMAIL_CONFIRMATION` ativo por usuário" (duas chamadas concorrentes de resend podem gerar dois tokens válidos — probabilidade baixa, sem impacto de segurança). Resolver os dois use cases juntos quando adotar `@TransactionalEventListener(phase = AFTER_COMMIT)` para disparo de e-mail pós-commit.
+  - `UserRepository.findById(UUID)` adicionado ao port de domínio + `UserRepositoryAdapter` — necessário para carregar o usuário a partir do `userId` do token; não estava previsto explicitamente no plano.
+  - Tabela de Tests do plano listava `ConfirmControllerIT.java`; cobertura consolidada no `AuthConfirmE2ETest` (target_file do spec `auth-confirm.plan.md`) — mesmo racional do CR-03 de SI-02.6, que removeu `RegisterControllerIT` como subconjunto redundante do E2E.
+  - `ResendConfirmationUseCaseTest` criado além da tabela do plano — os caminhos neutros (e-mail inexistente e usuário já confirmado → no-op) não são cobertos pelo spec E2E e o TDD exige teste para cada comportamento implementado.
+  - Decisão: resend para usuário já confirmado é no-op neutro (202, sem e-mail, sem token) — o plano não especifica; evita reemissão de token para conta já confirmada.
+  - Spec esperava "ProblemDetail com code INVALID_TOKEN"; o contrato estabelecido em SI-02.4 não emite propriedade `errorCode` — asserção feita via status 410 + title "Invalid Token". Emissão de `errorCode` do Error Catalog segue como gap potencial (relacionado ao CR-12 diferido).
+  - Duplicação de emissão de token (UUID opaco + TTL 24h + construção de URL) entre `RegisterUserUseCase` e `ResendConfirmationUseCase` — candidata a extração quando SI-02.9 adicionar o fluxo de reset.
+  - Symlink `/var/run/docker.sock` ausente no início da sessão (macOS limpa `/var/run` no boot); recriado automaticamente ao iniciar o OrbStack via `open -a OrbStack` — sem necessidade de `sudo` manual desta vez.
 
 ### SI-02.8 — Login e sessão: POST /api/auth/login + POST /api/auth/logout + GET /api/me
 - **Status:** pending

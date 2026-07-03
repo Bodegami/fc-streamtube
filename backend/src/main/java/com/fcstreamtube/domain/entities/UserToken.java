@@ -10,4 +10,17 @@ public record UserToken(
         UserTokenType type,
         Instant expiresAt,
         Instant usedAt
-) {}
+) {
+
+    public boolean isUsed() {
+        return usedAt != null;
+    }
+
+    public boolean isExpired(Instant now) {
+        return expiresAt.isBefore(now);
+    }
+
+    public boolean isValidFor(UserTokenType expectedType, Instant now) {
+        return type == expectedType && !isUsed() && !isExpired(now);
+    }
+}
