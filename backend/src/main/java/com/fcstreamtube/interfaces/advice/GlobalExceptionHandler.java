@@ -3,6 +3,7 @@ package com.fcstreamtube.interfaces.advice;
 import com.fcstreamtube.domain.exceptions.EmailAlreadyExistsException;
 import com.fcstreamtube.domain.exceptions.InvalidCredentialsException;
 import com.fcstreamtube.domain.exceptions.InvalidTokenException;
+import com.fcstreamtube.domain.exceptions.UnauthenticatedException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.MessageSourceResolvable;
@@ -91,6 +92,15 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     public ResponseEntity<ProblemDetail> handleInvalidCredentials(InvalidCredentialsException ex) {
         ProblemDetail body = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, ex.getMessage());
         body.setTitle("Invalid Credentials");
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(body);
+    }
+
+    @ExceptionHandler(UnauthenticatedException.class)
+    public ResponseEntity<ProblemDetail> handleUnauthenticated(UnauthenticatedException ex) {
+        ProblemDetail body = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, ex.getMessage());
+        body.setTitle("Unauthenticated");
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                 .contentType(MediaType.APPLICATION_PROBLEM_JSON)
                 .body(body);

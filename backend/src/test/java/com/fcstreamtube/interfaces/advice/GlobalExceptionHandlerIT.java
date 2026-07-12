@@ -7,6 +7,7 @@ import ch.qos.logback.core.read.ListAppender;
 import com.fcstreamtube.domain.exceptions.EmailAlreadyExistsException;
 import com.fcstreamtube.domain.exceptions.InvalidCredentialsException;
 import com.fcstreamtube.domain.exceptions.InvalidTokenException;
+import com.fcstreamtube.domain.exceptions.UnauthenticatedException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import org.junit.jupiter.api.AfterEach;
@@ -100,6 +101,17 @@ class GlobalExceptionHandlerIT {
     }
 
     @Test
+    void givenUnauthenticated_whenThrown_thenReturns401WithDetail() throws Exception {
+        mockMvc.perform(post("/test/unauthenticated"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("about:blank"))
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.title").value("Unauthenticated"))
+                .andExpect(jsonPath("$.detail").isNotEmpty());
+    }
+
+    @Test
     void givenInvalidToken_whenThrown_thenReturns410WithDetail() throws Exception {
         mockMvc.perform(post("/test/invalid-token"))
                 .andExpect(status().isGone())
@@ -176,6 +188,11 @@ class GlobalExceptionHandlerIT {
         @PostMapping("/test/invalid-token")
         void throwInvalidToken() {
             throw new InvalidTokenException("Token not found or expired");
+        }
+
+        @PostMapping("/test/unauthenticated")
+        void throwUnauthenticated() {
+            throw new UnauthenticatedException("User not found for id: test");
         }
 
         @PostMapping("/test/generic-error")

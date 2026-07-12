@@ -1,7 +1,7 @@
 # phase-02-user-auth — Progress
 
 **Status:** in_progress
-**SIs:** 7/17 completed
+**SIs:** 8/17 completed
 
 ### SI-02.1 — Migrations Flyway (users, user_tokens)
 - **Status:** completed
@@ -103,9 +103,18 @@
   - Symlink `/var/run/docker.sock` ausente no início da sessão (macOS limpa `/var/run` no boot); recriado automaticamente ao iniciar o OrbStack via `open -a OrbStack` — sem necessidade de `sudo` manual desta vez.
 
 ### SI-02.8 — Login e sessão: POST /api/auth/login + POST /api/auth/logout + GET /api/me
-- **Status:** pending
-- **Tests:** pending
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 11 passing (5 unit + 6 E2E) — após code review (CR-01 a CR-09 aplicados; suíte completa do backend 90/90; SI aprovado no Round 3)
+- **Observations:**
+  - `TokenIssuer` criado em `application/ports/out/` (Output Port, mesmo padrão de `EmailGateway`) + `JwtTokenIssuer` em `infrastructure/security/` — usa `JwtEncoder` (`NimbusJwtEncoder` com `ImmutableSecret` sobre o mesmo `app.jwt.secret` HMAC já usado pelo `JwtDecoder`; derivação da `SecretKey` extraída para `jwtSigningKey()` privado, compartilhado entre `jwtDecoder()` e `jwtEncoder()` — CR-03). Claims: `sub` = userId, `email`, `iat`/`exp` (TTL de `app.jwt.expiration-seconds`).
+  - `GetCurrentUserUseCase` criado além da tabela do plano (não previsto explicitamente) — mantém a convenção "um UseCase por ação" para `/api/me`; carrega o usuário pelo `sub` do JWT via `UserRepository.findById`, lançando `UnauthenticatedException("Authentication required")` para o caso de sessão órfã (JWT válido, usuário deletado) — mensagem genérica, sem vazar o UUID interno na resposta pública (CR-07). `GetCurrentUserUseCaseTest` adicionado (mesmo racional do `ResendConfirmationUseCaseTest` em SI-02.7 — teste além da tabela).
+  - `AuthController` perdeu o `@RequestMapping("/api/auth")` de classe — `GET /api/me` não está sob `/api/auth` (path top-level per API Contracts), então os demais endpoints (`register`, `confirm`, `resend-confirmation`, `login`, `logout`) passaram a declarar o path completo em cada `@XxxMapping`, mantendo todos os endpoints de auth (incl. `me`) no mesmo `AuthController`, conforme nomeado literalmente pela Technical action 3 do SI ("Criar `AuthController#me`"). `RegisterResponse`/`LoginResponse`/`MeResponse` (shape idêntico `{id, email, name}`) consolidados em um único `UserResponse` reaproveitado pelos três endpoints (CR-05).
+  - Tabela de Tests do plano listava `SessionControllerIT.java`; consolidado em `AuthSessionE2ETest` (`target_file` do spec `auth-login.plan.md`) — mesmo racional de CR-03 (SI-02.6) e da consolidação em SI-02.7.
+  - **CR-01 (code review, bloqueante):** `AuthController#me` (`GET /api/me`, real) colidia com o `MeStubController` já existente em `SecurityConfigIT` (stub criado em SI-02.3, antes do endpoint real existir) — mapeamento ambíguo derrubava o `ApplicationContext` e quebrava a suíte completa (`./gradlew test` com 4 falhas). Removido o stub de `SecurityConfigIT`; os dois cenários que ele simulava (sem cookie → 401, JWT válido → 200) já são cobertos com dados reais por `AuthSessionE2ETest`; `SecurityConfigIT` manteve apenas os dois cenários que `AuthSessionE2ETest` não cobre — JWT expirado e JWT com assinatura inválida — validando o `SecurityFilterChain` isoladamente contra o endpoint real.
+  - **CR-02/CR-08 (code review):** `401` de `GET /api/me` e `POST /api/auth/logout` sem cookie não carregava `ProblemDetail` — a `AuthenticationException` é interceptada pelo `ExceptionTranslationFilter` do Spring Security antes do `DispatcherServlet`, nunca chegando ao `GlobalExceptionHandler`. Resolvido com `ProblemDetailAuthenticationEntryPoint` (`infrastructure/security/`, `@Component implements AuthenticationEntryPoint` — classe própria, seguindo o padrão já estabelecido por `CookieBearerTokenResolver`, em vez de bean-lambda dentro de `SecurityConfig`), que serializa um `ProblemDetail` (`title: "Unauthenticated"`, `Content-Type: application/problem+json`) via `ObjectMapper` diretamente na resposta; `SecurityConfig` apenas injeta o bean em `securityFilterChain(...)`. Débito do CR-12 (`code`/`errorCode` ausente no `ProblemDetail`, diferido desde SI-02.4/07) permanece — o `title` "Unauthenticated" identifica a categoria de erro, mas o corpo ainda não carrega um `code` machine-readable.
+  - **CR-04/CR-09 (code review):** `GetCurrentUserUseCase` lançava `InvalidCredentialsException` para o caso de sessão órfã — semanticamente incorreto (`INVALID_CREDENTIALS` é reservado para e-mail/senha errados no login). Criada `UnauthenticatedException` (`domain/exceptions/`) para esse caso. O `title` `"Unauthenticated"` do `ProblemDetail` é literal duplicado (não uma constante compartilhada) entre `GlobalExceptionHandler#handleUnauthenticated` (caminho do domínio) e `ProblemDetailAuthenticationEntryPoint` (caminho do filter chain) — decisão deliberada (CR-09): uma tentativa inicial (CR-06) centralizou o literal como `UnauthenticatedException.TITLE`, mas isso vazava vocabulário de apresentação HTTP (RFC 7807 `title`) para dentro do domínio e acoplava `ProblemDetailAuthenticationEntryPoint` a uma exceção que ele nunca lança/captura (ele reage a `AuthenticationException` do Spring Security, não a exceções de domínio). Revertido — duplicação de uma palavra entre dois arquivos é mais barata que esse acoplamento. Cobertura adicionada em `GlobalExceptionHandlerIT` (stub `/test/unauthenticated`), mirando o padrão já existente de um stub por exceção nesse arquivo.
+  - `LoginRequest.password` não tem `@Size` (login apenas confere `matches`, não reforça política de senha — isso é responsabilidade de `register`/`reset-password`).
+  - Code review tocou também arquivos de teste de SIs anteriores como consequência dos fixes acima: `SecurityConfigIT.java` (SI-02.3, CR-01) e `GlobalExceptionHandlerIT.java` (SI-02.4, CR-04) — registrado aqui porque a mudança nasceu do code review deste SI, não retroage às observations desses SIs.
 
 ### SI-02.9 — Recuperação de senha: POST /api/auth/forgot-password + POST /api/auth/reset-password
 - **Status:** pending
