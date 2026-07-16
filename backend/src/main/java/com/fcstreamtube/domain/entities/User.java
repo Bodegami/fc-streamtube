@@ -10,4 +10,13 @@ public record User(
         String passwordHash,
         boolean emailConfirmed,
         Instant createdAt
-) {}
+) {
+
+    public User withPasswordHash(String newPasswordHash) {
+        return new User(id, name, email, newPasswordHash, emailConfirmed, createdAt);
+    }
+
+    public User withEmailConfirmed() {
+        return new User(id, name, email, passwordHash, true, createdAt);
+    }
+}

@@ -6,6 +6,7 @@ import com.fcstreamtube.infrastructure.persistence.mappers.UserMapper;
 import org.springframework.stereotype.Repository;
 
 import java.util.Optional;
+import java.util.UUID;
 
 @Repository
 public class UserRepositoryAdapter implements UserRepository {
@@ -20,7 +21,12 @@ public class UserRepositoryAdapter implements UserRepository {
 
     @Override
     public User save(User user) {
-        return mapper.toDomain(jpaRepository.save(mapper.toJpa(user)));
+        return mapper.toDomain(jpaRepository.saveAndFlush(mapper.toJpa(user)));
+    }
+
+    @Override
+    public Optional<User> findById(UUID id) {
+        return jpaRepository.findById(id).map(mapper::toDomain);
     }
 
     @Override

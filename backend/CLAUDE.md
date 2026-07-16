@@ -1,5 +1,15 @@
 # CLAUDE.md — Backend
 
+## Contexto obrigatório (leia antes de agir)
+
+**STOP. Este arquivo é o contexto local do subprojeto `backend/`. Antes de executar qualquer ação, leia também o CLAUDE.md de projeto:**
+
+- `../CLAUDE.md` — diretrizes globais do monorepo `fc-streamtube` (git, docker, testes, arquitetura)
+
+As regras de `../CLAUDE.md` têm precedência sobre este arquivo em caso de conflito. Este arquivo apenas adiciona ou restringe convenções específicas do backend.
+
+---
+
 ## Stack
 
 - Java 25 · Spring Boot 3 · Gradle (Kotlin DSL)
@@ -18,6 +28,7 @@ com.fcstreamtube/
 │   └── repositories/   ← Interfaces (contratos de persistência)
 ├── application/
 │   ├── usecases/       ← Um UseCase por ação (CreateXxxUseCase, etc.)
+│   ├── tokens/         ← Colaboradores compartilhados de emissão/validação de UserToken
 │   └── ports/
 │       └── out/        ← Output Ports (interfaces de saída: EmailGateway, etc.)
 ├── infrastructure/     ← Implementações JPA, adapters externos
