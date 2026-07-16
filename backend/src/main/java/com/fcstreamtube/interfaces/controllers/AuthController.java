@@ -4,7 +4,9 @@ import com.fcstreamtube.application.usecases.ConfirmAccountUseCase;
 import com.fcstreamtube.application.usecases.GetCurrentUserUseCase;
 import com.fcstreamtube.application.usecases.LoginUseCase;
 import com.fcstreamtube.application.usecases.RegisterUserUseCase;
+import com.fcstreamtube.application.usecases.RequestPasswordResetUseCase;
 import com.fcstreamtube.application.usecases.ResendConfirmationUseCase;
+import com.fcstreamtube.application.usecases.ResetPasswordUseCase;
 import com.fcstreamtube.domain.entities.User;
 import com.fcstreamtube.infrastructure.security.AuthCookieHelper;
 import jakarta.validation.Valid;
@@ -29,6 +31,8 @@ public class AuthController {
     private final ResendConfirmationUseCase resendConfirmationUseCase;
     private final LoginUseCase loginUseCase;
     private final GetCurrentUserUseCase getCurrentUserUseCase;
+    private final RequestPasswordResetUseCase requestPasswordResetUseCase;
+    private final ResetPasswordUseCase resetPasswordUseCase;
     private final AuthCookieHelper authCookieHelper;
 
     public AuthController(
@@ -37,12 +41,16 @@ public class AuthController {
             ResendConfirmationUseCase resendConfirmationUseCase,
             LoginUseCase loginUseCase,
             GetCurrentUserUseCase getCurrentUserUseCase,
+            RequestPasswordResetUseCase requestPasswordResetUseCase,
+            ResetPasswordUseCase resetPasswordUseCase,
             AuthCookieHelper authCookieHelper) {
         this.registerUserUseCase = registerUserUseCase;
         this.confirmAccountUseCase = confirmAccountUseCase;
         this.resendConfirmationUseCase = resendConfirmationUseCase;
         this.loginUseCase = loginUseCase;
         this.getCurrentUserUseCase = getCurrentUserUseCase;
+        this.requestPasswordResetUseCase = requestPasswordResetUseCase;
+        this.resetPasswordUseCase = resetPasswordUseCase;
         this.authCookieHelper = authCookieHelper;
     }
 
@@ -61,6 +69,15 @@ public class AuthController {
     record LoginRequest(
             @NotBlank @Email @Size(max = 255) String email,
             @NotBlank String password
+    ) {}
+
+    record ForgotPasswordRequest(
+            @NotBlank @Email @Size(max = 255) String email
+    ) {}
+
+    record ResetPasswordRequest(
+            @NotBlank String token,
+            @NotBlank @Size(min = 8, max = 128) String password
     ) {}
 
     @PostMapping("/api/auth/register")
@@ -105,5 +122,17 @@ public class AuthController {
         UUID userId = UUID.fromString(jwt.getSubject());
         User user = getCurrentUserUseCase.execute(userId);
         return new UserResponse(user.id(), user.email(), user.name());
+    }
+
+    @PostMapping("/api/auth/forgot-password")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public void forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
+        requestPasswordResetUseCase.execute(request.email());
+    }
+
+    @PostMapping("/api/auth/reset-password")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        resetPasswordUseCase.execute(request.token(), request.password());
     }
 }

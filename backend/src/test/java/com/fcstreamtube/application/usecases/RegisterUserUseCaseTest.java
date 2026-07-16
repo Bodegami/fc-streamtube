@@ -1,12 +1,12 @@
 package com.fcstreamtube.application.usecases;
 
 import com.fcstreamtube.application.ports.out.EmailGateway;
+import com.fcstreamtube.application.tokens.UserTokenIssuer;
 import com.fcstreamtube.domain.entities.User;
 import com.fcstreamtube.domain.entities.UserToken;
 import com.fcstreamtube.domain.entities.UserTokenType;
 import com.fcstreamtube.domain.exceptions.EmailAlreadyExistsException;
 import com.fcstreamtube.domain.repositories.UserRepository;
-import com.fcstreamtube.domain.repositories.UserTokenRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -17,6 +17,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.*;
@@ -27,7 +28,7 @@ import static org.mockito.Mockito.*;
 class RegisterUserUseCaseTest {
 
     @Mock UserRepository userRepository;
-    @Mock UserTokenRepository userTokenRepository;
+    @Mock UserTokenIssuer userTokenIssuer;
     @Mock PasswordEncoder passwordEncoder;
     @Mock EmailGateway emailGateway;
 
@@ -36,7 +37,7 @@ class RegisterUserUseCaseTest {
     @BeforeEach
     void setUp() {
         useCase = new RegisterUserUseCase(
-                userRepository, userTokenRepository, passwordEncoder, emailGateway,
+                userRepository, userTokenIssuer, passwordEncoder, emailGateway,
                 "http://localhost:8080");
     }
 
@@ -47,7 +48,9 @@ class RegisterUserUseCaseTest {
         when(userRepository.existsByEmail("alice@example.com")).thenReturn(false);
         when(passwordEncoder.encode("password123")).thenReturn("{bcrypt}hashed");
         when(userRepository.save(any(User.class))).thenReturn(savedUser);
-        when(userTokenRepository.save(any(UserToken.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(userTokenIssuer.issue(any(UUID.class), any(UserTokenType.class))).thenReturn(new UserToken(
+                UUID.randomUUID(), userId, "opaque-token", UserTokenType.EMAIL_CONFIRMATION,
+                Instant.now().plus(24, ChronoUnit.HOURS), null));
 
         User result = useCase.execute("Alice", "alice@example.com", "password123");
 
@@ -63,27 +66,22 @@ class RegisterUserUseCaseTest {
     }
 
     @Test
-    void givenValidInput_whenExecute_thenConfirmationTokenSavedAndEmailDispatched() {
+    void givenValidInput_whenExecute_thenConfirmationTokenIssuedAndEmailDispatched() {
         UUID userId = UUID.randomUUID();
         User savedUser = new User(userId, "Alice", "alice@example.com", "{bcrypt}hashed", false, Instant.now());
+        UserToken issuedToken = new UserToken(UUID.randomUUID(), userId, "opaque-token",
+                UserTokenType.EMAIL_CONFIRMATION, Instant.now().plus(24, ChronoUnit.HOURS), null);
         when(userRepository.existsByEmail(any())).thenReturn(false);
         when(passwordEncoder.encode(any())).thenReturn("{bcrypt}hashed");
         when(userRepository.save(any())).thenReturn(savedUser);
-        when(userTokenRepository.save(any(UserToken.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(userTokenIssuer.issue(userId, UserTokenType.EMAIL_CONFIRMATION)).thenReturn(issuedToken);
 
         useCase.execute("Alice", "alice@example.com", "password123");
 
-        ArgumentCaptor<UserToken> tokenCaptor = ArgumentCaptor.forClass(UserToken.class);
-        verify(userTokenRepository).save(tokenCaptor.capture());
-        UserToken token = tokenCaptor.getValue();
-        assertThat(token.userId()).isEqualTo(userId);
-        assertThat(token.type()).isEqualTo(UserTokenType.EMAIL_CONFIRMATION);
-        assertThat(token.tokenValue()).isNotBlank();
-        assertThat(token.expiresAt()).isAfter(Instant.now());
-
+        verify(userTokenIssuer).issue(userId, UserTokenType.EMAIL_CONFIRMATION);
         verify(emailGateway).sendConfirmationEmail(
                 eq("alice@example.com"),
-                contains(token.tokenValue()));
+                contains(issuedToken.tokenValue()));
     }
 
     @Test

@@ -23,4 +23,8 @@ public record UserToken(
     public boolean isValidFor(UserTokenType expectedType, Instant now) {
         return type == expectedType && !isUsed() && !isExpired(now);
     }
+
+    public UserToken markUsed() {
+        return new UserToken(id, userId, tokenValue, type, expiresAt, Instant.now());
+    }
 }

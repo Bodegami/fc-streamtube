@@ -60,4 +60,19 @@ class UserTokenTest {
 
         assertThat(token.isExpired(NOW)).isFalse();
     }
+
+    @Test
+    void givenUnusedToken_whenMarkUsed_thenReturnsCopyWithUsedAtSetAndOtherFieldsUnchanged() {
+        UserToken token = tokenWith(UserTokenType.PASSWORD_RESET, NOW.plus(1, ChronoUnit.HOURS), null);
+
+        UserToken used = token.markUsed();
+
+        assertThat(used.id()).isEqualTo(token.id());
+        assertThat(used.userId()).isEqualTo(token.userId());
+        assertThat(used.tokenValue()).isEqualTo(token.tokenValue());
+        assertThat(used.type()).isEqualTo(token.type());
+        assertThat(used.expiresAt()).isEqualTo(token.expiresAt());
+        assertThat(used.usedAt()).isNotNull();
+        assertThat(used.isUsed()).isTrue();
+    }
 }

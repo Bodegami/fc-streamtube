@@ -28,6 +28,7 @@ com.fcstreamtube/
 │   └── repositories/   ← Interfaces (contratos de persistência)
 ├── application/
 │   ├── usecases/       ← Um UseCase por ação (CreateXxxUseCase, etc.)
+│   ├── tokens/         ← Colaboradores compartilhados de emissão/validação de UserToken
 │   └── ports/
 │       └── out/        ← Output Ports (interfaces de saída: EmailGateway, etc.)
 ├── infrastructure/     ← Implementações JPA, adapters externos

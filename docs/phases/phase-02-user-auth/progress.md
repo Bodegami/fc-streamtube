@@ -1,7 +1,7 @@
 # phase-02-user-auth — Progress
 
 **Status:** in_progress
-**SIs:** 8/17 completed
+**SIs:** 9/17 completed
 
 ### SI-02.1 — Migrations Flyway (users, user_tokens)
 - **Status:** completed
@@ -117,9 +117,25 @@
   - Code review tocou também arquivos de teste de SIs anteriores como consequência dos fixes acima: `SecurityConfigIT.java` (SI-02.3, CR-01) e `GlobalExceptionHandlerIT.java` (SI-02.4, CR-04) — registrado aqui porque a mudança nasceu do code review deste SI, não retroage às observations desses SIs.
 
 ### SI-02.9 — Recuperação de senha: POST /api/auth/forgot-password + POST /api/auth/reset-password
-- **Status:** pending
-- **Tests:** pending
-- **Observations:** none
+- **Status:** completed
+- **Tests:** Round 1: 11 passing (2 unit `RequestPasswordResetUseCaseTest` + 5 unit `ResetPasswordUseCaseTest` + 4 E2E `AuthPasswordRecoveryE2ETest`). Round 2 (pós-refatoração): suíte completa do backend 107/107 — `ResetPasswordUseCaseTest` reduzido para 3 (validação granular de causa migrou para `UserTokenValidatorTest`), `RequestPasswordResetUseCaseTest` e `AuthPasswordRecoveryE2ETest` inalterados.
+- **Observations:**
+  - Toda a infraestrutura de domínio/porta necessária já existia de SIs anteriores: `UserTokenType.PASSWORD_RESET`, `EmailGateway#sendPasswordResetEmail` (porta + `EmailService` já implementados desde SI-02.5), `UserTokenRepository#deleteByUserIdAndType/findByToken/save`, `UserRepository#findByEmail/findById/save`, `InvalidTokenException` (410, genérica, já reusada de SI-02.7). Nenhuma mudança de porta/repositório foi necessária.
+  - `RequestPasswordResetUseCase` espelha `ResendConfirmationUseCase` (SI-02.7): busca neutra por e-mail (`findByEmail(...).ifPresent(...)`, sem exceção quando o e-mail não existe — controller sempre retorna 202), invalida tokens `PASSWORD_RESET` antigos via `deleteByUserIdAndType`, emite novo token UUID opaco com TTL 24h (mesmo padrão hardcoded de `RegisterUserUseCase`/`ResendConfirmationUseCase` — sem config dedicada de TTL).
+  - **Nova config `app.frontend-url`** (`APP_FRONTEND_URL`, default dev `http://localhost:4200`) adicionada em `application.yml` — necessária porque, ao contrário do link de confirmação (que aponta para o próprio endpoint backend `GET /api/auth/confirm`), o `### Events/Messages → email.password_reset` do Tech Spec exige que o link do e-mail aponte para a tela do frontend `/reset-password?token=...` (fluxo de formulário, não um GET redirecionável). Não prevista explicitamente nas Technical actions do SI, mas necessária para satisfazer o contrato do evento.
+  - `ResetPasswordUseCase` espelha `ConfirmAccountUseCase` (SI-02.7): valida tipo/uso/expiração do token, reconstrói `User` com novo `passwordHash`. **Superado no Round 2** — ver bullets abaixo.
+  - `RequestPasswordResetUseCaseTest` criado além da tabela de Tests do plano (mesmo racional de `ResendConfirmationUseCaseTest` em SI-02.7 e `GetCurrentUserUseCaseTest` em SI-02.8) — cobre o caminho neutro (e-mail inexistente → no-op) não coberto em detalhe pelo spec E2E.
+  - Tabela de Tests do plano listava `PasswordRecoveryControllerIT.java`; consolidado em `AuthPasswordRecoveryE2ETest` (`target_file` do spec `auth-forgot-password.plan.md`) — mesmo racional de CR-03 (SI-02.6) e das consolidações em SI-02.7/SI-02.8.
+  - `AuthController` perdeu novamente a possibilidade de `@RequestMapping` de classe (já não tinha, desde SI-02.8) — `forgotPassword`/`resetPassword` seguem o padrão de path completo por método, mesma constructor injection de use cases.
+  - CR-12 (débito técnico de `errorCode`/`code` ausente no `ProblemDetail`, diferido desde SI-02.4) permanece: o spec de teste menciona `code INVALID_TOKEN`, mas a asserção real segue o contrato já estabelecido (`status` 410 + `title` "Invalid Token"), mesma decisão de SI-02.7.
+  - **Round 2 (code review `S9_code-review.md`, CR-01 a CR-05 aplicados):** refatoração cross-SI que resolve a tríplice duplicação de emissão/validação de token identificada entre SI-02.6/07/09. Escopo tocou arquivos de SIs já fechados como consequência direta do review deste SI (mesmo precedente de SI-02.8, que tocou `SecurityConfigIT`/`GlobalExceptionHandler`) — registrado aqui, não retroage às observations de SI-02.6/07.
+    - Novo pacote `application/tokens/`: `UserTokenIssuer` (invalida tokens antigos do tipo + emite novo UUID opaco com TTL configurável) e `UserTokenValidator` (`requireValid(tokenValue, type, tokenLabel)`, mensagens de causa distintas via parâmetro `tokenLabel`). Consumidos por `RegisterUserUseCase`, `ResendConfirmationUseCase`, `RequestPasswordResetUseCase` (emissão) e `ConfirmAccountUseCase`, `ResetPasswordUseCase` (validação) — elimina a triplicação/duplicação apontada em CR-01/CR-02.
+    - **CR-03 resolvido:** `UserTokenValidator.requireValid` finalmente usa `UserToken.isValidFor(type, now)` como gate primário (estava sem caller de produção desde SI-02.7); as mensagens de causa distinta (not found / already used / expired) são derivadas com um fallback granular só quando `isValidFor` retorna `false`, preservando o `detail` client-facing do `ProblemDetail` (que usa `ex.getMessage()` — confirmado em `GlobalExceptionHandler`).
+    - **CR-04 resolvido:** `UserToken.markUsed()` e `User.withPasswordHash(String)`/`withEmailConfirmed()` adicionados como métodos de comportamento (guia de DDD do projeto veta modelo anêmico) — eliminam a reconstrução manual campo-a-campo repetida em `ConfirmAccountUseCase`/`ResetPasswordUseCase`.
+    - **CR-05 resolvido:** TTL extraído para `app.token.ttl-hours` (`APP_TOKEN_TTL_HOURS`, default `24`) em `application.yml`, injetado via `@Value` em `UserTokenIssuer` — elimina os 3 hardcodes de `Instant.now().plus(24, ChronoUnit.HOURS)`.
+    - `RegisterUserUseCase`/`ResendConfirmationUseCase`/`RequestPasswordResetUseCase` passaram a depender de `UserTokenIssuer` em vez de `UserTokenRepository` diretamente; `ConfirmAccountUseCase`/`ResetPasswordUseCase` passaram a depender também de `UserTokenValidator`, mas mantiveram `UserTokenRepository` para o `save(token.markUsed())` final.
+    - Testes de unidade dos 5 use cases reescritos para mockar os novos colaboradores em vez do `UserTokenRepository` diretamente; a cobertura granular de causa (expirado/usado/tipo errado) migrou para `UserTokenValidatorTest` (novo) — `ConfirmAccountUseCaseTest` e `ResetPasswordUseCaseTest` mantiveram só o caminho feliz + propagação de exceção. Novos: `UserTokenIssuerTest`, `UserTokenValidatorTest`, `UserTest` (não existia; `User` não tinha métodos antes), `UserTokenTest` ganhou teste de `markUsed()`.
+    - CR-06 (TTL de 24h longo para reset de senha, nota de segurança OWASP), CR-07 (JWT não invalidado após reset), CR-08 (e-mail antes do commit) e CR-09 (nome do use case) foram deliberadamente **não** aplicados neste round — são 🟢 sugestão/observação, não pedem mudança de código agora; ver `S9_code-review.md` para o racional completo.
 
 ### SI-02.10 — Bootstrap do projeto Angular + Angular Material
 - **Status:** pending
